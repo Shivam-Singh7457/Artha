@@ -11,8 +11,9 @@ export default function Layout() {
     <div className={`min-h-screen flex flex-col ${isDark ? "bg-[#0D0D12]" : "bg-[#FFF7ED]"}`}>
       <TopNav />
 
-      <main className="p-4 md:px-8 lg:px-10 pt-2 pb-20 md:pb-8 page-enter flex-1 w-full max-w-[1440px] mx-auto" key={location.pathname}>
+      <main className="p-4 md:px-8 lg:px-10 pt-2 pb-6 md:pb-8 page-enter flex-1 w-full max-w-[1440px] mx-auto" key={location.pathname}>
         <Outlet />
+        <div className="h-24 md:hidden w-full shrink-0"></div>
       </main>
 
       {/* Footer */}
