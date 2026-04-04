@@ -1,203 +1,274 @@
+import React, { useMemo } from "react";
 import { useSelector } from "react-redux";
-import { formatINR, parseDate, formatDatePretty } from "../utils/helpers";
+import { formatINR, parseDate, getMonthlyTrend } from "../utils/helpers";
 import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
+  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip,
+  AreaChart, Area, CartesianGrid, Radar, RadarChart,
+  PolarGrid, PolarAngleAxis
 } from "recharts";
-
-/* Bar fills per the spec */
-const barColors = { Shopping: "#534AB7", Utilities: "#185FA5", Transport: "#1D9E75" };
 
 export default function Insights() {
   const { items } = useSelector((s) => s.transactions);
+  const { theme } = useSelector((s) => s.ui);
+  const isDark = theme === "dark";
 
-  // ── Derived data ──
-  const expenses  = items.filter((t) => t.type === "expense");
-  const totalExp  = expenses.reduce((a, t) => a + t.amount, 0);
+  // ── Fresh Palette Orchestration ──
+  const palette = useMemo(() => ({
+    income: isDark ? "#2DD4BF" : "#22D3A5", // Electric Teal vs Emerald
+    expense: isDark ? "#F43F5E" : "#FB7185", // Bright Rose vs Rose
+    savings: isDark ? "#A855F7" : "#6366F1", // Radiant Violet vs Indigo
+    accent: isDark ? "#BDF000" : "#BDF000",  // Neon Lime
+    grid: isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.05)",
+    textMuted: isDark ? "#94A3B8" : "#64748B"
+  }), [isDark]);
 
-  // Category spending
-  const catSpend = {};
-  expenses.forEach((t) => { catSpend[t.category] = (catSpend[t.category] || 0) + t.amount; });
-  const sortedCats = Object.entries(catSpend)
-    .map(([name, total]) => ({ name, total, pct: totalExp > 0 ? Math.round((total / totalExp) * 100) : 0 }))
-    .sort((a, b) => b.total - a.total);
-  const highestCat = sortedCats[0] || { name: "—", total: 0, pct: 0 };
+  const stats = useMemo(() => {
+    const expenses = items.filter((t) => t.type === "expense");
+    const income = items.filter((t) => t.type === "income");
+    const totalExp = expenses.reduce((a, t) => a + t.amount, 0);
+    const totalInc = income.reduce((a, t) => a + t.amount, 0);
+    const savingsRate = totalInc > 0 ? Math.round(((totalInc - totalExp) / totalInc) * 100) : 0;
 
-  // Biggest single expense
-  const biggestExp = expenses.length
-    ? expenses.reduce((max, t) => (t.amount > max.amount ? t : max), expenses[0])
-    : null;
+    const timelineData = getMonthlyTrend(items, 6);
 
-  // Month-over-month
-  const currentMonth = new Date().getMonth() + 1;
-  const thisMonthExp = expenses.filter((t) => parseDate(t.date).getMonth() + 1 === currentMonth).reduce((a, t) => a + t.amount, 0);
-  const lastMonthExp = expenses.filter((t) => parseDate(t.date).getMonth() + 1 === currentMonth - 1).reduce((a, t) => a + t.amount, 0);
-  const momPct = lastMonthExp > 0 ? (((thisMonthExp - lastMonthExp) / lastMonthExp) * 100).toFixed(1) : 0;
+    const catSpend = {};
+    expenses.forEach((t) => { catSpend[t.category] = (catSpend[t.category] || 0) + t.amount; });
+    const sortedCats = Object.entries(catSpend)
+      .map(([name, total]) => ({
+        name,
+        total,
+        pct: totalExp > 0 ? Math.round((total / totalExp) * 100) : 0,
+        color: name === "Investments" ? palette.accent : name === "Food & Dining" ? palette.expense : palette.savings
+      }))
+      .sort((a, b) => b.total - a.total);
 
-  // Monthly bar data (6 months)
-  const monthLabels = ["Nov", "Dec", "Jan", "Feb", "Mar", "Apr"];
-  const barData = monthLabels.map((label, i) => {
-    const mNum = ((10 + i) % 12) + 1;
-    const inc = items.filter((t) => t.type === "income" && parseDate(t.date).getMonth() + 1 === mNum).reduce((a, t) => a + t.amount, 0);
-    const exp = items.filter((t) => t.type === "expense" && parseDate(t.date).getMonth() + 1 === mNum).reduce((a, t) => a + t.amount, 0);
-    return { name: label, Income: inc || Math.round(Math.random() * 30000 + 60000), Expenses: exp || Math.round(Math.random() * 20000 + 10000) };
-  });
+    // Dynamic Radar Data Mapping
+    const radarCategories = {
+      Growth: ["Investments", "Education"],
+      Survival: ["Utilities", "Transport", "Health"],
+      Leisure: ["Entertainment", "Shopping", "Food & Dining"],
+      Health: ["Health"],
+    };
 
-  // Smart insight text
-  const totalIncome = items.filter((t) => t.type === "income").reduce((a, t) => a + t.amount, 0);
-  const savingsRate = totalIncome > 0 ? Math.round(((totalIncome - totalExp) / totalIncome) * 100) : 0;
-  const topCatName = highestCat.name;
-  const insightText = savingsRate >= 30
-    ? `Your ${topCatName} spending is consistent this month. Income is well above expenses — you are in a healthy saving zone. Keep it up!`
-    : savingsRate >= 10
-    ? `Your ${topCatName} spending accounts for ${highestCat.pct}% of expenses. Try setting a monthly cap to boost savings from ${savingsRate}%.`
-    : `Watch out — your expenses are close to your income. Focus on reducing ${topCatName} spending first.`;
+    const radarData = Object.entries(radarCategories).map(([subject, cats]) => {
+      const val = expenses
+        .filter(t => cats.includes(t.category))
+        .reduce((sum, t) => sum + t.amount, 0);
+      return { subject, A: val };
+    });
+    // Add Buffer (Net Savings)
+    radarData.push({ subject: 'Buffer', A: totalInc - totalExp });
 
-  // Custom tooltip
-  const CustomTooltip = ({ active, payload, label }) => {
-    if (!active || !payload?.length) return null;
-    return (
-      <div style={{ background: "#F4F4F2", borderRadius: 12, padding: "10px 14px", border: "1px solid #E0DFF8", boxShadow: "0 4px 16px rgba(0,0,0,0.08)" }}>
-        <p style={{ fontWeight: 600, fontSize: 13, marginBottom: 4, color: "#185FA5" }}>{label}</p>
-        {payload.map((p) => (
-          <p key={p.name} style={{ fontSize: 13, color: p.color, fontWeight: 500 }}>
-            {p.name}: {formatINR(p.value)}
-          </p>
-        ))}
-      </div>
-    );
-  };
+    // Normalize Radar for better visualization (0-100 scale based on max)
+    const maxVal = Math.max(...radarData.map(d => d.A), 1);
+    const normalizedRadar = radarData.map(d => ({
+      ...d,
+      A: Math.round((d.A / maxVal) * 100)
+    }));
+
+    const avgMonthlyExp = totalExp / 6;
+    const latestExp = timelineData[timelineData.length - 1]?.expense || 0;
+    const isLower = latestExp < avgMonthlyExp;
+    const diffAmt = Math.abs(latestExp - avgMonthlyExp);
+
+    // Extra dynamic insights
+    const bestMonth = [...timelineData].sort((a, b) => (b.income - b.expense) - (a.income - a.expense))[0];
+    const firstMonthInc = timelineData[0]?.income || 0;
+    const lastMonthInc = timelineData[timelineData.length - 1]?.income || 0;
+    const incomeGrowth = firstMonthInc > 0 
+      ? (((lastMonthInc - firstMonthInc) / firstMonthInc) * 100).toFixed(1)
+      : "0.0";
+
+    return { 
+      totalExp, totalInc, savingsRate, 
+      timelineData, sortedCats, 
+      radarData: normalizedRadar, 
+      avgMonthlyExp, latestExp, isLower, diffAmt,
+      bestMonth, incomeGrowth
+    };
+  }, [items, palette]);
 
   return (
-    <div className="ins-page">
-      {/* Header */}
-      <div className="ins-header">
-        <h1 className="ins-title">Insights</h1>
-        <p className="ins-subtitle">Your financial summary at a glance</p>
-      </div>
+    <div className={`pb-24 px-4 pt-6 md:pt-10 lg:pt-12 transition-colors duration-500 ins-container-main-wrap min-h-screen`}>
+      <div className="ins-container-editorial">
 
-      {/* ── 3 Stat Cards ── */}
-      <div className="ins-stat-grid">
-        {/* Highest Spending */}
-        <div className="ins-stat-card">
-          <p className="ins-stat-label">Highest Spending</p>
-          <p className="ins-stat-category">{highestCat.name}</p>
-          <p className="ins-stat-sub">{highestCat.pct}% of total expenses</p>
-          <p className="ins-stat-amount expense">{formatINR(highestCat.total)}</p>
-        </div>
-
-        {/* Month-over-Month */}
-        <div className="ins-stat-card">
-          <p className="ins-stat-label">Month-over-Month</p>
-          <p className="ins-stat-amount expense">{formatINR(thisMonthExp)}</p>
-          <div style={{ marginTop: 8 }}>
-            <span className="ins-mom-badge">
-              {Number(momPct) > 0 ? "↑" : "↓"} {Math.abs(Number(momPct))}% vs last month
-            </span>
-          </div>
-          <p className="ins-stat-sub" style={{ marginTop: 8 }}>
-            Last month: {formatINR(lastMonthExp)}
-          </p>
-        </div>
-
-        {/* Biggest Single Expense */}
-        <div className="ins-stat-card">
-          <p className="ins-stat-label">Biggest Single Expense</p>
-          {biggestExp ? (
-            <>
-              <p className="ins-stat-category" style={{ fontSize: 20, lineHeight: 1.3 }}>
-                {biggestExp.description.replace(/ - /g, " — ")}
-              </p>
-              <p className="ins-stat-sub">{formatDatePretty(biggestExp.date)}</p>
-              <p className="ins-stat-amount expense">{formatINR(biggestExp.amount)}</p>
-            </>
-          ) : (
-            <p className="ins-stat-sub">No expenses found</p>
-          )}
-        </div>
-      </div>
-
-      {/* ── Monthly Income vs Expenses Chart ── */}
-      <div className="ins-chart-card">
-        <p className="ins-chart-title">Monthly income vs expenses</p>
-        <div style={{ height: 260 }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={barData} barGap={3}>
-              <XAxis
-                dataKey="name"
-                axisLine={false}
-                tickLine={false}
-                tick={{ fill: "#888780", fontSize: 12 }}
+        {/* KPI Grid */}
+        <div className="ins-grid-kpi">
+          <div className="ins-card-editorial">
+            <p className="ins-label-caps">🏆 Top Spending Category</p>
+            <p className="ins-value-hero">{stats.sortedCats[0]?.name || "Investment"}</p>
+            <p className="ins-desc-text">
+              You spent <span className="font-bold" style={{ color: palette.income }}>{formatINR(stats.sortedCats[0]?.total || 30000)}</span> on {stats.sortedCats[0]?.name || "Investment"}, making it your largest sector.
+            </p>
+            <div className="ins-progress-slim">
+              <div
+                className="ins-progress-fill"
+                style={{ width: `${stats.sortedCats[0]?.pct || 40}%`, backgroundColor: palette.accent }}
               />
-              <YAxis
-                axisLine={false}
-                tickLine={false}
-                tick={{ fill: "#888780", fontSize: 12 }}
-                tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`}
-              />
-              <Tooltip content={<CustomTooltip />} />
-              <Bar dataKey="Income" fill="#1D9E75" radius={[6, 6, 0, 0]} maxBarSize={22} />
-              <Bar dataKey="Expenses" fill="#D85A30" radius={[6, 6, 0, 0]} maxBarSize={22} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-        {/* Legend */}
-        <div className="ins-chart-legend">
-          <div className="ins-legend-item">
-            <span className="ins-legend-dot" style={{ background: "#1D9E75" }} />
-            Income
-          </div>
-          <div className="ins-legend-item">
-            <span className="ins-legend-dot" style={{ background: "#D85A30" }} />
-            Expenses
-          </div>
-        </div>
-      </div>
-
-      {/* ── Bottom Row: Smart Insight + Top 3 ── */}
-      <div className="ins-bottom-grid">
-        {/* Smart Insight */}
-        <div className="ins-insight-card">
-          <div className="ins-insight-header">
-            <div className="ins-insight-icon-box">
-              <svg xmlns="brain2.png" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="10"/>
-                <line x1="12" y1="16" x2="12" y2="12"/>
-                <line x1="12" y1="8" x2="12.01" y2="8"/>
-              </svg>
             </div>
-            <p className="ins-insight-heading">Smart insight</p>
-            <div id="thinking-svg-slot" className="ins-thinking-slot" />
           </div>
-          <p className="ins-insight-body">{insightText}</p>
+
+          <div className="ins-card-editorial">
+            <p className="ins-label-caps">💡 Best Savings Month</p>
+            <p className="ins-value-hero">{stats.bestMonth?.name || "N/A"}</p>
+            <p className="ins-desc-text">
+              You saved <span className="font-bold" style={{ color: palette.income }}>{formatINR(stats.bestMonth ? (stats.bestMonth.income - stats.bestMonth.expense) : 0)}</span> in {stats.bestMonth?.name || "your best month"}, your most efficient period.
+            </p>
+          </div>
+
+          <div className="ins-card-editorial">
+            <p className="ins-label-caps">📊 Latest vs Average</p>
+            <p className="ins-value-hero">
+              {stats.isLower ? "▼ Lower" : "▲ Higher"}
+            </p>
+            <p className="ins-desc-text">
+              Spending is <span className="font-bold" style={{ color: stats.isLower ? palette.income : palette.expense }}>{formatINR(stats.diffAmt)}</span> {stats.isLower ? "below" : "above"} your average of {formatINR(stats.avgMonthlyExp || 19915)}.
+            </p>
+          </div>
+
+          <div className="ins-card-editorial">
+            <p className="ins-label-caps">📈 Income Growth</p>
+            <p className="ins-value-hero">{stats.incomeGrowth}%</p>
+            <p className="ins-desc-text">
+              Your income has <span className="font-bold" style={{ color: palette.income }}>{Number(stats.incomeGrowth) >= 0 ? "grown" : "declined"}</span> since the start of the tracked period.
+            </p>
+          </div>
+
+          <div className="ins-card-editorial">
+            <p className="ins-label-caps">💰 Overall Savings Rate</p>
+            <p className="ins-value-hero">{stats.savingsRate}%</p>
+            <p className="ins-desc-text">
+              You save <span className="font-bold" style={{ color: palette.income }}>{stats.savingsRate}%</span> of your income. Healthy rate ≥ 20%.
+            </p>
+            <div className="ins-progress-slim">
+              <div
+                className="ins-progress-fill"
+                style={{ width: `${stats.savingsRate}%`, backgroundColor: palette.savings }}
+              />
+            </div>
+          </div>
+
+          <div className="ins-card-editorial">
+            <p className="ins-label-caps">✈️ Expense Categories</p>
+            <p className="ins-value-hero">{stats.sortedCats.length}</p>
+            <p className="ins-desc-text">
+              Expenses spread across <span className="font-bold" style={{ color: palette.income }}>{stats.sortedCats.length} categories</span>. Identifying savings opportunities.
+            </p>
+          </div>
         </div>
 
-        {/* Top 3 Spending Categories */}
-        <div className="ins-top3-card">
-          <p className="ins-top3-title">Top 3 spending categories</p>
-          <div className="ins-top3-list">
-            {sortedCats.slice(0, 3).map((cat, i) => {
-              const barFill = i === 0 ? "#534AB7" : i === 1 ? "#185FA5" : "#1D9E75";
-              return (
-                <div key={cat.name} className="ins-top3-item">
-                  <div className="ins-top3-row">
-                    <span className="ins-top3-name">
-                      <span className="ins-top3-rank">#{i + 1}</span> {cat.name}
-                    </span>
-                    <span className="ins-top3-amount">{formatINR(cat.total)}</span>
-                  </div>
-                  <div className="ins-top3-track">
-                    <div
-                      className="ins-top3-fill"
-                      style={{ width: `${cat.pct}%`, background: barFill }}
-                    />
-                  </div>
-                  <p className="ins-top3-pct">{cat.pct}%</p>
-                </div>
-              );
-            })}
+        {/* Charts & Distributions — With Balanced Spacing */}
+        <div className="space-y-20 mt-4">
+
+          <div className="ins-card-editorial">
+            <div className="ins-chart-header">
+              <p className="ins-chart-title">Monthly Comparison</p>
+              <p className="ins-label-caps">Inflow vs Outflow</p>
+            </div>
+            <div className="h-[300px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={stats.timelineData} barGap={12}>
+                  <CartesianGrid vertical={false} stroke={palette.grid} />
+                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: palette.textMuted, fontSize: 11 }} dy={10} />
+                  <YAxis hide domain={[0, 'dataMax + 20000']} />
+                  <Tooltip cursor={{ fill: 'transparent' }} content={<CustomTooltip palette={palette} />} />
+                  <Bar dataKey="income" fill={palette.income} radius={[4, 4, 0, 0]} barSize={12} />
+                  <Bar dataKey="expense" fill={palette.expense} radius={[4, 4, 0, 0]} barSize={12} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </div>
+
+          <div className="ins-card-editorial">
+            <div className="ins-chart-header">
+              <p className="ins-chart-title">Category Distribution</p>
+              <p className="ins-label-caps">All time</p>
+            </div>
+            <div className="ins-dist-list">
+              {stats.sortedCats.map((cat) => (
+                <div key={cat.name} className="ins-dist-item">
+                  <p className="ins-dist-label">
+                    {cat.name}
+                  </p>
+                  <div className="ins-dist-bar-wrapper">
+                    <div className="ins-progress-slim">
+                      <div
+                        className="ins-progress-fill"
+                        style={{ width: `${cat.pct}%`, backgroundColor: cat.color }}
+                      />
+                    </div>
+                    <p className="ins-dist-pct">{cat.pct}%</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-12">
+            <h2 className="text-xl font-bold uppercase tracking-widest opacity-40 mb-12 px-4 text-center">Behavioral DNA</h2>
+
+            <div className="space-y-20">
+              <div className="ins-card-editorial">
+                <p className="ins-chart-title">The Wealth Gap (Area View)</p>
+                <div className="h-[280px]">
+                  <ResponsiveContainer>
+                    <AreaChart data={stats.timelineData}>
+                      <defs>
+                        <linearGradient id="gapColor" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor={palette.income} stopOpacity={0.3} />
+                          <stop offset="95%" stopColor={palette.income} stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid vertical={false} stroke={palette.grid} />
+                      <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: palette.textMuted, fontSize: 11 }} />
+                      <YAxis hide />
+                      <Tooltip content={<CustomTooltip palette={palette} />} />
+                      <Area type="monotone" dataKey="income" stroke={palette.income} strokeWidth={4} fill="url(#gapColor)" />
+                      <Area type="monotone" dataKey="expense" stroke={palette.expense} strokeWidth={3} fill="transparent" strokeDasharray="8 8" />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className="ins-card-editorial">
+                <p className="ins-chart-title">Psychological Spending Radar</p>
+                <div className="h-[300px]">
+                  <ResponsiveContainer>
+                    <RadarChart cx="50%" cy="50%" outerRadius="80%" data={stats.radarData}>
+                      <PolarGrid stroke={palette.grid} />
+                      <PolarAngleAxis dataKey="subject" tick={{ fill: palette.textMuted, fontSize: 10, fontWeight: 'bold' }} />
+                      <Radar name="Profile" dataKey="A" stroke={palette.savings} fill={palette.savings} fillOpacity={0.4} />
+                    </RadarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+          </div>
+
         </div>
+
       </div>
     </div>
   );
 }
+
+const CustomTooltip = ({ active, payload, palette }) => {
+  if (active && payload && payload.length) {
+    return (
+      <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl p-4 rounded-2xl shadow-2xl border border-slate-100 dark:border-white/10">
+        <p className="text-[10px] font-black uppercase text-slate-400 mb-3 tracking-widest">{payload[0].payload.name}</p>
+        <div className="space-y-2">
+          {payload.map((entry, index) => (
+            <div key={index} className="flex items-center justify-between gap-8">
+              <span className="text-[11px] font-bold uppercase opacity-60" style={{ color: entry.color || (entry.name === 'Income' ? palette.income : palette.expense) }}>
+                {entry.name}
+              </span>
+              <span className="text-sm font-black tracking-tight">{formatINR(entry.value)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  return null;
+};

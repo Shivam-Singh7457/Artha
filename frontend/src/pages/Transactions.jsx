@@ -59,7 +59,7 @@ export default function Transactions() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editData, setEditData] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
-  const [showFilters, setShowFilters] = useState(false);
+  const [expandCategories, setExpandCategories] = useState(false);
 
   // ── Filtering ──
   let filtered = [...items];
@@ -110,6 +110,15 @@ export default function Transactions() {
     addToast("CSV exported successfully ✓", "info");
   };
 
+  const handleCategoryToggle = (cat) => {
+    if (cat === "All") {
+      dispatch(setFilter({ key: "category", value: [] }));
+    } else {
+      // Single-select behavior for quick filtering
+      dispatch(setFilter({ key: "category", value: [cat] }));
+    }
+  };
+
   const inputClass = `txn-filter-input ${isDark ? "dark" : "light"}`;
 
   return (
@@ -123,19 +132,6 @@ export default function Transactions() {
           </p>
         </div>
         <div className="txn-page-actions">
-          {/* Filter toggle */}
-          <button
-            onClick={() => setShowFilters(!showFilters)}
-            className={`txn-action-btn ${isDark ? "dark" : "light"}`}
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
-            Filters
-          </button>
-          {isAdmin && (
-            <button id="export-csv" onClick={handleExport} className={`txn-action-btn ${isDark ? "dark" : "light"}`}>
-              Export CSV
-            </button>
-          )}
           {isAdmin && (
             <button
               id="add-transaction"
@@ -145,57 +141,84 @@ export default function Transactions() {
               + Add
             </button>
           )}
+
+          <div className="txn-category-header-filter">
+             <button 
+               className={`txn-category-toggle-btn ${isDark ? "dark" : "light"}`}
+               onClick={() => setExpandCategories(!expandCategories)}
+               style={{ height: '42px', padding: '0 16px' }}
+             >
+               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ transform: expandCategories ? 'rotate(180deg)' : 'none', transition: 'transform 0.3s ease' }}>
+                  <polyline points="6 9 12 15 18 9"></polyline>
+               </svg>
+               <span style={{ fontSize: '0.85rem' }}>{filters.category.length > 0 ? filters.category[0] : "All Categories"}</span>
+             </button>
+             {filters.category.length > 0 && (
+               <button 
+                 className="txn-clear-mobile-mini" 
+                 onClick={() => dispatch(setFilter({ key: "category", value: [] }))}
+                 style={{ marginLeft: '8px' }}
+               >✕</button>
+             )}
+          </div>
+
+          {isAdmin && (
+            <button id="export-csv" onClick={handleExport} className={`txn-action-btn ${isDark ? "dark" : "light"}`}>
+              Export CSV
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Collapsible Filters */}
-      {showFilters && (
-        <div className={`txn-filters-bar ${isDark ? "dark" : "light"}`}>
-          <input
-            id="txn-search"
-            type="text"
-            placeholder="Search description…"
-            value={filters.search}
-            onChange={(e) => dispatch(setFilter({ key: "search", value: e.target.value }))}
-            className={inputClass}
-          />
-          <select
-            id="txn-category-filter"
-            value=""
-            onChange={(e) => {
-              const val = e.target.value;
-              if (val && !filters.category.includes(val)) {
-                dispatch(setFilter({ key: "category", value: [...filters.category, val] }));
-              }
-            }}
-            className={inputClass}
+      {/* Categories Expanded List */}
+      <div className="txn-filters-column">
+        <div className={`txn-category-scroll ${expandCategories ? 'is-expanded' : 'is-collapsed'}`}>
+          <div
+            className={`txn-cat-chip ${isDark ? "dark" : "light"} ${filters.category.length === 0 ? "active" : ""}`}
+            onClick={() => { handleCategoryToggle("All"); setExpandCategories(false); }}
           >
-            <option value="">+ Category</option>
-            {allCategories.filter((c) => !filters.category.includes(c)).map((c) => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
-
-          {filters.category.map((c) => (
-            <span key={c} className="txn-chip"
-              onClick={() => dispatch(setFilter({ key: "category", value: filters.category.filter((x) => x !== c) }))}>
-              {c} ✕
-            </span>
+            All Categories
+          </div>
+          {allCategories.map((cat) => (
+            <div
+              key={cat}
+              className={`txn-cat-chip ${isDark ? "dark" : "light"} ${filters.category.includes(cat) ? "active" : ""}`}
+              onClick={() => { handleCategoryToggle(cat); setExpandCategories(false); }}
+            >
+              {cat}
+            </div>
           ))}
+        </div>
 
-          <div className="txn-type-pills">
+        {/* Search & Type Pills Row */}
+        <div className="txn-filters-row">
+          <div style={{ position: 'relative', flex: 1, minWidth: '280px' }}>
+             <svg style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', opacity: 0.4 }} xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+             <input
+               id="txn-search"
+               type="text"
+               placeholder="Search merchant, category or tag..."
+               value={filters.search}
+               onChange={(e) => dispatch(setFilter({ key: "search", value: e.target.value }))}
+               className={inputClass}
+               style={{ paddingLeft: '40px', width: '100%' }}
+             />
+          </div>
+
+          <div className="txn-type-pills" style={{ border: 'none', background: isDark ? 'rgba(30,30,46,0.6)' : '#fff', padding: '4px', borderRadius: '12px', boxShadow: '0 1px 4px rgba(0,0,0,0.05)' }}>
             {["all", "income", "expense", "investment"].map((t) => (
               <button key={t}
                 onClick={() => dispatch(setFilter({ key: "type", value: t }))}
-                className={`txn-type-pill ${filters.type === t ? "active" : ""}`}>
+                className={`txn-type-pill ${filters.type === t ? "active" : ""}`}
+                style={{ borderRadius: '8px', padding: '8px 16px', fontSize: '0.85rem' }}>
                 {t}
               </button>
             ))}
           </div>
 
-          <button onClick={() => dispatch(resetFilters())} className="txn-clear-btn">Clear</button>
+          <button onClick={() => dispatch(resetFilters())} className="txn-clear-btn" style={{ marginLeft: 'auto' }}>Reset All</button>
         </div>
-      )}
+      </div>
 
       {/* Transaction Cards */}
       {paginated.length === 0 ? (

@@ -1,6 +1,7 @@
 import { Outlet, useLocation } from "react-router-dom";
 import { useSelector } from "react-redux";
 import TopNav from "./TopNav";
+import BottomNav from "./BottomNav";
 
 export default function Layout() {
   const { theme } = useSelector((s) => s.ui);
@@ -8,12 +9,12 @@ export default function Layout() {
   const isDark = theme === "dark";
 
   return (
-    <div className={`min-h-screen flex flex-col ${isDark ? "bg-[#0D0D12]" : "bg-[#FFF7ED]"}`}>
+    <div className={`min-h-screen flex flex-col ${isDark ? "bg-[#0F172A] dark" : "bg-[#FCFAF7]"} transition-colors duration-500`}>
       <TopNav />
 
-      <main className="p-4 md:px-8 lg:px-10 pt-2 pb-6 md:pb-8 page-enter flex-1 w-full max-w-[1440px] mx-auto" key={location.pathname}>
+      <main className="px-4 sm:px-6 md:px-8 lg:px-8 pt-6 pb-20 page-enter flex-1 w-full mx-auto" key={location.pathname}>
         <Outlet />
-        <div className="h-24 md:hidden w-full shrink-0"></div>
+        <div className="h-20 lg:hidden w-full shrink-0"></div>
       </main>
 
       {/* Footer */}

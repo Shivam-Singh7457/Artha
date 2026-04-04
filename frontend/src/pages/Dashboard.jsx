@@ -1,6 +1,6 @@
 import { useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
-import { formatINR, parseDate } from "../utils/helpers";
+import { formatINR, parseDate, getMonthlyTrend } from "../utils/helpers";
 import { MerchantAvatar } from "../components/MerchantImage";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
@@ -15,6 +15,11 @@ import {
   PieChart,
   Pie,
   Cell,
+  ComposedChart,
+  Bar,
+  Line,
+  CartesianGrid,
+  Legend,
 } from "recharts";
 
 const CHART_COLORS = ["#FB7185", "#F97316", "#22D3A5", "#FF5F7E", "#60A5FA"];
@@ -143,10 +148,10 @@ function KPICard({ label, value, formattedValue, trend, trendLabel, color, icon,
     <div className={`dash-card kpi-card stagger-in`} style={{ animationDelay: `${delay}ms` }}>
       <div className="kpi-card-glow" style={{ background: color }} />
       <div className="kpi-header">
+        <span className={`kpi-label ${isDark ? "text-muted-dark" : "text-muted-light"}`}>{label}</span>
         <div className="kpi-icon" style={{ background: `${color}18`, color }}>
           {icon}
         </div>
-        <span className={`kpi-label ${isDark ? "text-muted-dark" : "text-muted-light"}`}>{label}</span>
       </div>
       <p className="kpi-value" style={{ color: color || (isDark ? "#FFFAF5" : "#0D0D12") }}>
         {formattedValue ? formattedValue(animatedVal) : formatINR(animatedVal)}
@@ -197,6 +202,13 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const isDark = theme === "dark";
   const [showBudgetModal, setShowBudgetModal] = useState(false);
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
 
   // Welcome popup — once per session
   const [showWelcome, setShowWelcome] = useState(() => {
@@ -216,24 +228,43 @@ export default function Dashboard() {
   const savingsRate = totalIncome > 0 ? Math.round(((totalIncome - totalExpense) / totalIncome) * 100) : 0;
 
   // ── Month comparison ──
-  const currentMonth = 4;
+  const latestDate = items.length > 0 ? parseDate(items[0].date) : new Date();
+  const currentMonthNum = latestDate.getMonth() + 1;
+  const currentYearNum = latestDate.getFullYear();
+
   const currentMonthIncome = items
-    .filter((t) => { const d = parseDate(t.date); return t.type === "income" && d.getMonth() + 1 === currentMonth; })
+    .filter((t) => {
+      const d = parseDate(t.date);
+      return t.type === "income" && d.getMonth() + 1 === currentMonthNum && d.getFullYear() === currentYearNum;
+    })
     .reduce((a, t) => a + t.amount, 0);
+
+  const currentMonthExpense = items
+    .filter((t) => {
+      const d = parseDate(t.date);
+      return t.type === "expense" && d.getMonth() + 1 === currentMonthNum && d.getFullYear() === currentYearNum;
+    })
+    .reduce((a, t) => a + t.amount, 0);
+
   const lastMonthIncome = items
-    .filter((t) => { const d = parseDate(t.date); return t.type === "income" && d.getMonth() + 1 === currentMonth - 1; })
+    .filter((t) => {
+      const d = parseDate(t.date);
+      const m = d.getMonth() + 1;
+      const y = d.getFullYear();
+      const prevM = currentMonthNum === 1 ? 12 : currentMonthNum - 1;
+      const prevY = currentMonthNum === 1 ? currentYearNum - 1 : currentYearNum;
+      return t.type === "income" && m === prevM && y === prevY;
+    })
     .reduce((a, t) => a + t.amount, 0);
+
   const balanceTrend = lastMonthIncome > 0
     ? (((currentMonthIncome - lastMonthIncome) / lastMonthIncome) * 100).toFixed(1) : 0;
 
+  const budgetUsedPct = monthlyBudget > 0 ? Math.round((currentMonthExpense / monthlyBudget) * 100) : 0;
+
   // ── Chart data ──
-  const months = ["Nov", "Dec", "Jan", "Feb", "Mar", "Apr"];
-  const balanceData = months.map((label, i) => {
-    const mNum = ((10 + i) % 12) + 1;
-    const inc = items.filter((t) => t.type === "income" && parseDate(t.date).getMonth() + 1 === mNum).reduce((a, t) => a + t.amount, 0);
-    const exp = items.filter((t) => t.type === "expense" && parseDate(t.date).getMonth() + 1 === mNum).reduce((a, t) => a + t.amount, 0);
-    return { name: label, balance: inc - exp || Math.round(Math.random() * 40000 + 20000) };
-  });
+  const chartData = getMonthlyTrend(items);
+
 
   // ── Donut ──
   const categorySpend = {};
@@ -242,160 +273,240 @@ export default function Dashboard() {
   });
   const donutData = Object.entries(categorySpend).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
 
+  // ── Missing Metrics Calculation ──
+  const avgMonthlyExpense = totalExpense / 6; // Averaging over the 6 months shown in chart
+
   // ── Recent 5 ──
   const recent = [...items].sort((a, b) => parseDate(b.date) - parseDate(a.date)).slice(0, 5);
 
-  const CustomTooltip = ({ active, payload, label }) => {
-    if (!active || !payload?.length) return null;
-    return (
-      <div className={`chart-tooltip ${isDark ? "dark" : "light"}`}>
-        <p className="chart-tooltip-label">{label}</p>
-        <p className="chart-tooltip-value">{formatINR(payload[0].value)}</p>
-      </div>
-    );
-  };
-
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good Morning" : hour < 17 ? "Good Afternoon" : "Good Evening";
+
+  const [activePieIndex, setActivePieIndex] = useState(-1);
+  const onPieEnter = (_, index) => setActivePieIndex(index);
+  const onPieLeave = () => setActivePieIndex(-1);
+
+  const CustomChartTooltip = ({ active, payload, label }) => {
+    if (active && payload && payload.length) {
+      return (
+        <div className="custom-chart-tooltip">
+          <p className="tooltip-date">{label} 2026</p>
+          <div className="tooltip-row">
+            <span className="row-label" style={{ color: "#22D3A5" }}>Income :</span>
+            <span className="row-value" style={{ color: "#22D3A5" }}>{formatINR(payload[0].value)}</span>
+          </div>
+          <div className="tooltip-row">
+            <span className="row-label" style={{ color: "#FF5F7E" }}>Expenses :</span>
+            <span className="row-value" style={{ color: "#FF5F7E" }}>{formatINR(payload[1].value)}</span>
+          </div>
+          <div className="tooltip-row">
+            <span className="row-label" style={{ color: "#60A5FA" }}>Balance :</span>
+            <span className="row-value" style={{ color: "#60A5FA" }}>{formatINR(payload[2].value)}</span>
+          </div>
+        </div>
+      );
+    }
+    return null;
+  };
 
   return (
     <>
       {showWelcome && <WelcomeModal onClose={handleCloseWelcome} />}
 
       <div className="dashboard-root">
-        {/* Greeting */}
-        <div className="dash-greeting stagger-in" style={{ animationDelay: "100ms" }}>
-          <div>
-            <h2 className={`dash-greeting-title ${isDark ? "text-main-dark" : "text-main-light"}`}>
-              {greeting} ✨
-            </h2>
-            <p className={`dash-greeting-sub ${isDark ? "text-muted-dark" : "text-muted-light"}`}>
-              Here's what's happening with your finances today
-            </p>
-          </div>
-          <div className={`dash-date-pill ${isDark ? "dark" : "light"}`}>
-            {new Date().toLocaleDateString("en-IN", {
-              weekday: "short",
-              year: "numeric",
-              month: "short",
-              day: "numeric",
-            })}
-          </div>
-        </div>
-
         {/* KPI Cards */}
-        <div className="kpi-grid">
+        <div className="kpi-grid stagger-in">
           <KPICard
             label="Total Balance"
             value={totalBalance}
-            color="#FB7185"
-            icon="💰"
-            trend={balanceTrend}
-            trendLabel="vs last month"
-            delay={150}
+            color="#22D3A5"
+            icon={<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" /><path d="M3 5v14a2 2 0 0 0 2 2h16v-5" /><path d="M18 12a2 2 0 0 0 0 4h4v-4Z" /></svg>}
+            delay={100}
             isDark={isDark}
           />
           <KPICard
             label="Total Income"
             value={totalIncome}
             color="#22D3A5"
-            icon="📈"
-            delay={300}
+            icon={<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17" /><polyline points="16 7 22 7 22 13" /></svg>}
+            delay={200}
             isDark={isDark}
-          >
-            <AnimatedBar percent={100} color="#22D3A5" delay={300} />
-          </KPICard>
+          />
           <KPICard
             label="Total Expenses"
             value={totalExpense}
             color="#FF5F7E"
-            icon="💸"
-            delay={450}
+            icon={<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 17 13.5 8.5 8.5 13.5 2 7" /><polyline points="16 17 22 17 22 11" /></svg>}
+            delay={300}
             isDark={isDark}
-          >
-            <AnimatedBar
-              percent={totalIncome > 0 ? Math.min((totalExpense / totalIncome) * 100, 100) : 0}
-              color="#FF5F7E"
-              delay={450}
-            />
-          </KPICard>
-
+          />
+          <KPICard
+            label="Savings Rate"
+            value={savingsRate}
+            formattedValue={(v) => `${v.toFixed(1)}%`}
+            color="#3b82f6"
+            icon={<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2 4.5V20a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-1.5c2-1.5 2-2.7 2-4.5 0-5.3-7.5-6.5-11-5" /><path d="M7 14h.01" /><path d="M11 14h.01" /><path d="M15 14h.01" /></svg>}
+            delay={400}
+            isDark={isDark}
+          />
+          <KPICard
+            label="Avg Monthly"
+            value={avgMonthlyExpense}
+            color="#22D3A5"
+            icon={<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>}
+            delay={500}
+            isDark={isDark}
+          />
         </div>
 
         {/* Charts */}
         <div className="charts-grid">
-          {/* Area Chart */}
-          <div className="dash-card chart-card chart-wide stagger-in" style={{ animationDelay: "750ms" }}>
-            <div className="chart-header">
+          {/* Balance Trend Chart */}
+          <div className={`chart-card stagger-in ${isDark ? "dark" : "light"}`} style={{ animationDelay: "600ms" }}>
+            <div className="chart-header" style={{ marginBottom: 20 }}>
               <div>
-                <p className={`chart-title ${isDark ? "text-main-dark" : "text-main-light"}`}>Balance Trend</p>
-                <p className={`chart-subtitle ${isDark ? "text-muted-dark" : "text-muted-light"}`}>Last 6 months overview</p>
+                <p className={`chart-title ${isDark ? "text-[#F8FAFC]" : "text-[#0F172A]"}`} style={{ fontSize: '11px', letterSpacing: '0.1em', opacity: 0.6 }}>BALANCE TREND</p>
+                <div className="chart-legend-inline">
+                  <div className="legend-item">
+                    <div className="legend-dot-small" style={{ backgroundColor: '#22D3A5' }} />
+                    <span>Income</span>
+                  </div>
+                  <div className="legend-item">
+                    <div className="legend-dot-small" style={{ backgroundColor: '#FF5F7E' }} />
+                    <span>Expenses</span>
+                  </div>
+                  <div className="legend-item">
+                    <div className="legend-dot-small" style={{ backgroundColor: '#3B82F6' }} />
+                    <span>Balance</span>
+                  </div>
+                </div>
               </div>
-              <div className="chart-legend-pills">
-                <span className="legend-pill" style={{ "--pill-color": "#FB7185" }}>Balance</span>
-              </div>
+
             </div>
-            <div className="chart-area">
+
+            <div className="chart-container-wrapper" style={{ height: 350, marginTop: 20 }}>
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={balanceData}>
-                  <defs>
-                    <linearGradient id="gradPurple" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#FB7185" stopOpacity={0.3} />
-                      <stop offset="100%" stopColor="#FB7185" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <XAxis dataKey="name" axisLine={false} tickLine={false}
-                    tick={{ fill: isDark ? "#8885A8" : "#9A3412", fontSize: 13 }} />
-                  <YAxis axisLine={false} tickLine={false}
-                    tick={{ fill: isDark ? "#8885A8" : "#9A3412", fontSize: 13 }}
-                    tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`} />
-                  <Tooltip content={<CustomTooltip />} />
-                  <Area type="monotone" dataKey="balance" stroke="#FB7185" strokeWidth={2.5}
-                    fill="url(#gradPurple)"
-                    dot={{ r: 4, fill: "#FB7185", strokeWidth: 2, stroke: isDark ? "#16161F" : "#fff" }}
-                    activeDot={{ r: 6, fill: "#FB7185", strokeWidth: 3, stroke: isDark ? "#16161F" : "#fff" }}
+                <ComposedChart data={chartData} margin={{ top: 20, right: 30, left: 20, bottom: 20 }}>
+                  <CartesianGrid vertical={false} strokeOpacity={0.05} strokeDasharray="3 3" />
+                  <XAxis
+                    dataKey="name"
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: "#94A3B8", fontSize: 12, fontWeight: 600 }}
+                    dy={15}
                   />
-                </AreaChart>
+                  <YAxis
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: "#94A3B8", fontSize: 12, fontWeight: 600 }}
+                    tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`}
+                  />
+                  <Tooltip content={<CustomChartTooltip />} cursor={{ fill: "rgba(0,0,0,0.02)" }} />
+                  <Bar dataKey="income" fill="#22D3A5" radius={[6, 6, 0, 0]} barSize={24} />
+                  <Bar dataKey="expense" fill="#FF5F7E" radius={[6, 6, 0, 0]} barSize={24} />
+                  <Line
+                    type="monotone"
+                    dataKey="balance"
+                    stroke="#0EA5E9"
+                    strokeWidth={3}
+                    dot={{ r: 5, fill: "#0EA5E9", strokeWidth: 2, stroke: "#fff" }}
+                    activeDot={{ r: 8, strokeWidth: 0 }}
+                  />
+                </ComposedChart>
               </ResponsiveContainer>
+            </div>
+
+            <div className="dash-chart-footer">
+              <div className="footer-metric">
+                <span className="metric-label">Avg Income</span>
+                <span className="metric-value" style={{ color: "#22D3A5" }}>{formatINR(totalIncome / 6)}</span>
+              </div>
+              <div className="footer-metric">
+                <span className="metric-label">Avg Expense</span>
+                <span className="metric-value" style={{ color: "#FF5F7E" }}>{formatINR(totalExpense / 6)}</span>
+              </div>
+              <div className="footer-metric">
+                <span className="metric-label">Net Saved</span>
+                <span className="metric-value" style={{ color: "#60A5FA" }}>{formatINR(totalIncome - totalExpense)}</span>
+              </div>
             </div>
           </div>
 
-          {/* Donut Chart */}
-          <div className="dash-card chart-card stagger-in" style={{ animationDelay: "900ms" }}>
+          {/* Spending Breakdown Donut */}
+          <div className={`chart-card stagger-in ${isDark ? "dark" : "light"}`} style={{ animationDelay: "800ms" }}>
             <div className="chart-header">
               <div>
-                <p className={`chart-title ${isDark ? "text-main-dark" : "text-main-light"}`}>Spending Breakdown</p>
-                <p className={`chart-subtitle ${isDark ? "text-muted-dark" : "text-muted-light"}`}>By category</p>
+                <p className={`chart-title ${isDark ? "text-main-dark" : "text-main-light"}`}>SPENDING BREAKDOWN</p>
               </div>
             </div>
-            <div className="donut-area">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={donutData} cx="50%" cy="50%" innerRadius={50} outerRadius={78}
-                    paddingAngle={3} dataKey="value" animationBegin={900} animationDuration={1200}>
-                    {donutData.map((_, i) => (
-                      <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip formatter={(value) => formatINR(value)}
-                    contentStyle={{
-                      background: isDark ? "#1E1E2E" : "#fff",
-                      border: `1px solid ${isDark ? "#2A2A3D" : "#FFEDD5"}`,
-                      borderRadius: 12, fontSize: 14,
-                      color: isDark ? "#FFFAF5" : "#0D0D12",
-                      boxShadow: "0 8px 32px rgba(0,0,0,0.12)",
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-            <div className="donut-legend">
-              {donutData.slice(0, 5).map((d, i) => (
-                <div key={d.name} className="donut-legend-item">
-                  <div className="donut-legend-dot" style={{ backgroundColor: CHART_COLORS[i % CHART_COLORS.length] }} />
-                  <span className={isDark ? "text-muted-dark" : "text-muted-light"}>{d.name}</span>
+
+            <div className="donut-area-wrapper">
+              <div className="donut-visual">
+                <ResponsiveContainer width="100%" height={320}>
+                  <PieChart>
+                    <Pie
+                      data={donutData}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={isMobile ? 65 : 80}
+                      outerRadius={isMobile ? 95 : 110}
+                      paddingAngle={5}
+                      dataKey="value"
+                      onMouseEnter={onPieEnter}
+                      onMouseLeave={onPieLeave}
+                      stroke="none"
+                      animationBegin={0}
+                      animationDuration={1400}
+                      animationEasing="ease-out"
+                    >
+                      {donutData.map((entry, index) => (
+                        <Cell
+                          key={`cell-${index}`}
+                          fill={CHART_COLORS[index % CHART_COLORS.length]}
+                          opacity={activePieIndex === -1 ? 1 : activePieIndex === index ? 1 : 0.4}
+                          scale={activePieIndex === index ? 1.1 : 1}
+                          transition="all 0.3s ease"
+                          style={{
+                            transform: activePieIndex === index ? 'scale(1.05)' : 'scale(1)',
+                            transformOrigin: 'center',
+                            transition: 'all 0.3s ease'
+                          }}
+                        />
+                      ))}
+                    </Pie>
+                    <Tooltip content={({ active, payload }) => {
+                      if (active && payload?.length) {
+                        return (
+                          <div className="custom-chart-tooltip" style={{ minWidth: "auto", padding: "8px 12px" }}>
+                            <p className="row-value" style={{ margin: 0 }}>{payload[0].name}: {formatINR(payload[0].value)}</p>
+                          </div>
+                        )
+                      }
+                      return null;
+                    }} />
+                  </PieChart>
+                </ResponsiveContainer>
+                {/* Total Center Text */}
+                <div style={{ position: 'absolute', textAlign: 'center', pointerEvents: 'none', transform: 'translateY(-2px)' }}>
+                  <p style={{ fontSize: isMobile ? '20px' : '24px', fontWeight: '800', margin: 0, color: isDark ? "#F8FAFC" : "#0F172A", letterSpacing: '-0.02em' }}>{formatINR(totalExpense)}</p>
+                  <p style={{ fontSize: isMobile ? '9px' : '11px', fontWeight: '700', color: isDark ? "#94A3B8" : "#64748B", textTransform: 'uppercase', letterSpacing: '0.05em', marginTop: 2 }}>Monthly Total</p>
                 </div>
-              ))}
+              </div>
+
+              <div className="donut-legend-side">
+                {donutData.map((d, i) => (
+                  <div key={d.name} className="legend-item-row" onMouseEnter={() => onPieEnter(null, i)} onMouseLeave={onPieLeave} style={{ opacity: activePieIndex === -1 ? 1 : activePieIndex === i ? 1 : 0.5, cursor: 'default' }}>
+                    <div className="legend-left">
+                      <div className="legend-dot" style={{ backgroundColor: CHART_COLORS[i % CHART_COLORS.length] }} />
+                      <span className="legend-cat-name">{d.name}</span>
+                    </div>
+                    <div className="legend-right">
+                      <span className="legend-pct">{((d.value / totalExpense) * 100).toFixed(1)}%</span>
+                      <span className="legend-amount">{formatINR(d.value)}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </div>
@@ -449,7 +560,7 @@ export default function Dashboard() {
                 <button className="dash-quick-btn" onClick={() => navigate("/transactions")}
                   style={{ "--qb-color": "#22D3A5", "--qb-bg": "rgba(34,211,165,0.1)" }}>
                   <span className="dash-quick-btn-icon">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                   </span>
                   <span className="dash-quick-btn-text">
                     <span className={`dash-quick-btn-title ${isDark ? "text-main-dark" : "text-main-light"}`}>Add Transaction</span>
@@ -459,7 +570,7 @@ export default function Dashboard() {
                 <button className="dash-quick-btn" onClick={() => navigate("/insights")}
                   style={{ "--qb-color": "#FB7185", "--qb-bg": "rgba(251, 113, 133,0.1)" }}>
                   <span className="dash-quick-btn-icon">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="20" x2="18" y2="10" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="6" y1="20" x2="6" y2="14" /></svg>
                   </span>
                   <span className="dash-quick-btn-text">
                     <span className={`dash-quick-btn-title ${isDark ? "text-main-dark" : "text-main-light"}`}>View Insights</span>
@@ -469,7 +580,7 @@ export default function Dashboard() {
                 <button className="dash-quick-btn" onClick={() => setShowBudgetModal(true)}
                   style={{ "--qb-color": "#F97316", "--qb-bg": "rgba(249,115,22,0.1)" }}>
                   <span className="dash-quick-btn-icon">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
                   </span>
                   <span className="dash-quick-btn-text">
                     <span className={`dash-quick-btn-title ${isDark ? "text-main-dark" : "text-main-light"}`}>Set Budget</span>
@@ -479,7 +590,7 @@ export default function Dashboard() {
                 <button className="dash-quick-btn" onClick={() => navigate("/settings")}
                   style={{ "--qb-color": "#60A5FA", "--qb-bg": "rgba(96,165,250,0.1)" }}>
                   <span className="dash-quick-btn-icon">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
                   </span>
                   <span className="dash-quick-btn-text">
                     <span className={`dash-quick-btn-title ${isDark ? "text-main-dark" : "text-main-light"}`}>Settings</span>
@@ -492,13 +603,9 @@ export default function Dashboard() {
             {/* Financial Health Mini Card */}
             <div className={`dash-card stagger-in`} style={{ animationDelay: "1250ms" }}>
               <p className={`chart-title ${isDark ? "text-main-dark" : "text-main-light"}`} style={{ marginBottom: 14 }}>Financial Health</p>
+
               <div className="dash-health-meter">
-                <div className="dash-health-bar-track">
-                  <div className="dash-health-bar-fill" style={{
-                    width: `${Math.min(savingsRate, 100)}%`,
-                    background: savingsRate >= 30 ? "linear-gradient(90deg, #22D3A5, #1D9E75)" : savingsRate >= 15 ? "linear-gradient(90deg, #F97316, #e67020)" : "linear-gradient(90deg, #FF5F7E, #e5506e)",
-                  }} />
-                </div>
+                <AnimatedBar percent={Math.min(savingsRate, 100)} color={savingsRate >= 30 ? "#22D3A5" : savingsRate >= 15 ? "#F97316" : "#FF5F7E"} delay={1350} />
                 <div className="dash-health-labels">
                   <span className={isDark ? "text-muted-dark" : "text-muted-light"}>Savings rate</span>
                   <span style={{ color: savingsRate >= 30 ? "#22D3A5" : savingsRate >= 15 ? "#F97316" : "#FF5F7E", fontWeight: 600, fontSize: "1rem" }}>
@@ -509,18 +616,13 @@ export default function Dashboard() {
 
               {monthlyBudget > 0 && (
                 <div className="dash-health-meter" style={{ marginTop: 16 }}>
-                  <div className="dash-health-bar-track">
-                    <div className="dash-health-bar-fill" style={{
-                      width: `${Math.min((totalExpense / monthlyBudget) * 100, 100)}%`,
-                      background: totalExpense > monthlyBudget ? "linear-gradient(90deg, #FF5F7E, #e5506e)" : "linear-gradient(90deg, #60A5FA, #2563EB)",
-                    }} />
-                  </div>
+                  <AnimatedBar percent={Math.min(budgetUsedPct, 100)} color={budgetUsedPct > 100 ? "#FF5F7E" : budgetUsedPct > 85 ? "#F97316" : "#60A5FA"} delay={1450} />
                   <div className="dash-health-labels">
                     <span className={isDark ? "text-muted-dark" : "text-muted-light"}>
-                      Budget used {totalExpense > monthlyBudget && <span style={{ color: "#FF5F7E", fontWeight: 600 }}> (Exceeded)</span>}
+                      Budget used {budgetUsedPct > 100 && <span style={{ color: "#FF5F7E", fontWeight: 600 }}> (Exceeded)</span>}
                     </span>
-                    <span style={{ color: totalExpense > monthlyBudget ? "#FF5F7E" : "#60A5FA", fontWeight: 600, fontSize: "1rem" }}>
-                      {Math.round((totalExpense / monthlyBudget) * 100)}%
+                    <span style={{ color: budgetUsedPct > 100 ? "#FF5F7E" : "#60A5FA", fontWeight: 600, fontSize: "1rem" }}>
+                      {budgetUsedPct}%
                     </span>
                   </div>
                 </div>
