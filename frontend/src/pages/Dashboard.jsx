@@ -417,32 +417,38 @@ export default function Dashboard() {
             </div>
 
             <div className="chart-container-wrapper" style={{ height: 350, marginTop: 20 }}>
-              <ResponsiveContainer width="100%" height="100%" minHeight={300} debounce={50}>
-                <ComposedChart data={chartData} margin={{ top: 20, right: 30, left: 20, bottom: 20 }}>
+              <ResponsiveContainer width="100%" height="100%" minHeight={350} debounce={50}>
+                <ComposedChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="colorBalance" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#3B82F6" stopOpacity={0.3} />
+                      <stop offset="95%" stopColor="#3B82F6" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
                   <CartesianGrid vertical={false} strokeOpacity={0.05} strokeDasharray="3 3" />
                   <XAxis
                     dataKey="name"
                     axisLine={false}
                     tickLine={false}
                     tick={{ fill: "#94A3B8", fontSize: 12, fontWeight: 600 }}
-                    dy={15}
+                    dy={10}
                   />
                   <YAxis
                     axisLine={false}
                     tickLine={false}
-                    tick={{ fill: "#94A3B8", fontSize: 12, fontWeight: 600 }}
+                    tick={{ fill: "#94A3B8", fontSize: 11, fontWeight: 600 }}
                     tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`}
                   />
                   <Tooltip content={<CustomChartTooltip />} cursor={{ fill: "rgba(0,0,0,0.02)" }} />
-                  <Bar dataKey="income" fill="#22D3A5" radius={[6, 6, 0, 0]} barSize={24} />
-                  <Bar dataKey="expense" fill="#FF5F7E" radius={[6, 6, 0, 0]} barSize={24} />
-                  <Line
+                  <Bar dataKey="income" fill="#22D3A5" stackId="stack" radius={[0, 0, 0, 0]} barSize={32} />
+                  <Bar dataKey="expense" fill="#FF5F7E" stackId="stack" radius={[8, 8, 0, 0]} barSize={32} />
+                  <Area
                     type="monotone"
                     dataKey="balance"
-                    stroke="#0EA5E9"
-                    strokeWidth={3}
-                    dot={{ r: 5, fill: "#0EA5E9", strokeWidth: 2, stroke: "#fff" }}
-                    activeDot={{ r: 8, strokeWidth: 0 }}
+                    stroke="#3B82F6"
+                    strokeWidth={4}
+                    fillOpacity={1}
+                    fill="url(#colorBalance)"
                   />
                 </ComposedChart>
               </ResponsiveContainer>

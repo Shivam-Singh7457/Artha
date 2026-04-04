@@ -3,8 +3,7 @@ import { useSelector } from "react-redux";
 import { formatINR, parseDate, getMonthlyTrend } from "../utils/helpers";
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip,
-  AreaChart, Area, CartesianGrid, Radar, RadarChart,
-  PolarGrid, PolarAngleAxis
+  AreaChart, Area, CartesianGrid, ScatterChart, Scatter, ZAxis, Cell
 } from "recharts";
 
 export default function Insights() {
@@ -14,12 +13,15 @@ export default function Insights() {
 
   // ── Fresh Palette Orchestration ──
   const palette = useMemo(() => ({
-    income: isDark ? "#2DD4BF" : "#22D3A5", // Electric Teal vs Emerald
-    expense: isDark ? "#F43F5E" : "#FB7185", // Bright Rose vs Rose
-    savings: isDark ? "#A855F7" : "#6366F1", // Radiant Violet vs Indigo
-    accent: isDark ? "#BDF000" : "#BDF000",  // Neon Lime
-    grid: isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.05)",
-    textMuted: isDark ? "#94A3B8" : "#64748B"
+    // Premium Mode-Aware Palette
+    income: isDark ? "#34D399" : "#059669",  // Emerald 400 vs 600
+    expense: isDark ? "#F87171" : "#DC2626", // Red 400 vs 600
+    savings: isDark ? "#818CF8" : "#4F46E5", // Indigo 400 vs 600
+    accent: isDark ? "#FBBF24" : "#D97706",  // Amber 400 vs 600
+    neutral: isDark ? "#A1A1AA" : "#52525B", // Zinc 400 vs 600
+    grid: isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.08)",
+    textMuted: isDark ? "#94A3B8" : "#64748B",
+    cardBg: isDark ? "rgba(30, 41, 59, 0.7)" : "#FFFFFF"
   }), [isDark]);
 
   const stats = useMemo(() => {
@@ -38,33 +40,25 @@ export default function Insights() {
         name,
         total,
         pct: totalExp > 0 ? Math.round((total / totalExp) * 100) : 0,
-        color: name === "Investments" ? palette.accent : name === "Food & Dining" ? palette.expense : palette.savings
+        color: name === "Investments" || name === "Savings" ? palette.accent : 
+               name === "Food & Dining" || name === "Shopping" ? palette.expense : 
+               name === "Utilities" || name === "Transport" ? palette.income :
+               name === "Entertainment" || name === "Travel" ? palette.savings :
+               palette.neutral
       }))
       .sort((a, b) => b.total - a.total);
 
-    // Dynamic Radar Data Mapping
-    const radarCategories = {
-      Growth: ["Investments", "Education"],
-      Survival: ["Utilities", "Transport", "Health"],
-      Leisure: ["Entertainment", "Shopping", "Food & Dining"],
-      Health: ["Health"],
-    };
-
-    const radarData = Object.entries(radarCategories).map(([subject, cats]) => {
-      const val = expenses
-        .filter(t => cats.includes(t.category))
-        .reduce((sum, t) => sum + t.amount, 0);
-      return { subject, A: val };
+    // Bubble Graph Data Mapping (Spend Intensity)
+    const bubbleData = sortedCats.map(cat => {
+      const catCount = expenses.filter(t => t.category === cat.name).length;
+      return {
+        name: cat.name,
+        x: catCount,           // Frequency
+        y: cat.total,          // Impact
+        z: cat.total / (catCount || 1), // Avg Transaction Size (Radius)
+        color: cat.color
+      };
     });
-    // Add Buffer (Net Savings)
-    radarData.push({ subject: 'Buffer', A: totalInc - totalExp });
-
-    // Normalize Radar for better visualization (0-100 scale based on max)
-    const maxVal = Math.max(...radarData.map(d => d.A), 1);
-    const normalizedRadar = radarData.map(d => ({
-      ...d,
-      A: Math.round((d.A / maxVal) * 100)
-    }));
 
     const avgMonthlyExp = totalExp / 6;
     const latestExp = timelineData[timelineData.length - 1]?.expense || 0;
@@ -82,7 +76,7 @@ export default function Insights() {
     return { 
       totalExp, totalInc, savingsRate, 
       timelineData, sortedCats, 
-      radarData: normalizedRadar, 
+      bubbleData, 
       avgMonthlyExp, latestExp, isLower, diffAmt,
       bestMonth, incomeGrowth
     };
@@ -231,14 +225,44 @@ export default function Insights() {
               </div>
 
               <div className="ins-card-editorial">
-                <p className="ins-chart-title">Psychological Spending Radar</p>
-                <div className="h-[300px]">
-                  <ResponsiveContainer width="100%" height="100%" minHeight={300} debounce={50}>
-                    <RadarChart cx="50%" cy="50%" outerRadius="80%" data={stats.radarData}>
-                      <PolarGrid stroke={palette.grid} />
-                      <PolarAngleAxis dataKey="subject" tick={{ fill: palette.textMuted, fontSize: 10, fontWeight: 'bold' }} />
-                      <Radar name="Profile" dataKey="A" stroke={palette.savings} fill={palette.savings} fillOpacity={0.4} />
-                    </RadarChart>
+                <p className="ins-chart-title">Spend Intensity Map (Bubble Graph)</p>
+                <div className="h-[320px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ScatterChart margin={{ top: 20, right: 20, bottom: 20, left: 20 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} />
+                      <XAxis 
+                        type="number" 
+                        dataKey="x" 
+                        name="Frequency" 
+                        unit=" txns" 
+                        label={{ value: 'Frequency', position: 'insideBottom', offset: -10, fill: palette.textMuted, fontSize: 10 }}
+                        tick={{ fill: palette.textMuted, fontSize: 10 }}
+                        axisLine={false}
+                      />
+                      <YAxis 
+                        type="number" 
+                        dataKey="y" 
+                        name="Impact" 
+                        unit="₹" 
+                        label={{ value: 'Total Impact', angle: -90, position: 'insideLeft', fill: palette.textMuted, fontSize: 10 }}
+                        tick={{ fill: palette.textMuted, fontSize: 10 }}
+                        tickFormatter={(v) => `₹${(v/1000).toFixed(0)}k`}
+                        axisLine={false}
+                      />
+                      <ZAxis type="number" dataKey="z" range={[100, 1500]} name="Avg Value" unit="₹" />
+                      <Tooltip cursor={{ strokeDasharray: '3 3' }} content={<CustomBubbleTooltip palette={palette} />} />
+                      <Scatter name="Categories" data={stats.bubbleData}>
+                        {stats.bubbleData.map((entry, index) => (
+                          <Cell 
+                            key={`cell-${index}`} 
+                            fill={entry.color} 
+                            fillOpacity={isDark ? 0.7 : 0.8} 
+                            stroke={isDark ? "rgba(255,255,255,0.1)" : "rgba(0,0,0,0.05)"}
+                            strokeWidth={1} 
+                          />
+                        ))}
+                      </Scatter>
+                    </ScatterChart>
                   </ResponsiveContainer>
                 </div>
               </div>
@@ -255,17 +279,43 @@ export default function Insights() {
 const CustomTooltip = ({ active, payload, palette }) => {
   if (active && payload && payload.length) {
     return (
-      <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl p-4 rounded-2xl shadow-2xl border border-slate-100 dark:border-white/10">
-        <p className="text-[10px] font-black uppercase text-slate-400 mb-3 tracking-widest">{payload[0].payload.name}</p>
+      <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl p-4 rounded-2xl shadow-2xl border border-slate-100 dark:border-white/10 min-w-[180px]">
+        <p className="text-[10px] font-black uppercase text-slate-500 dark:text-slate-400 mb-3 tracking-widest">{payload[0].payload.name}</p>
         <div className="space-y-2">
           {payload.map((entry, index) => (
             <div key={index} className="flex items-center justify-between gap-8">
-              <span className="text-[11px] font-bold uppercase opacity-60" style={{ color: entry.color || (entry.name === 'Income' ? palette.income : palette.expense) }}>
+              <span className="text-[11px] font-bold uppercase opacity-70 text-slate-600 dark:text-slate-300">
                 {entry.name}
               </span>
-              <span className="text-sm font-black tracking-tight">{formatINR(entry.value)}</span>
+              <span className="text-sm font-black tracking-tight text-slate-900 dark:text-white">{formatINR(entry.value)}</span>
             </div>
           ))}
+        </div>
+      </div>
+    );
+  }
+  return null;
+};
+
+const CustomBubbleTooltip = ({ active, payload }) => {
+  if (active && payload && payload.length) {
+    const data = payload[0].payload;
+    return (
+      <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl p-5 rounded-2xl shadow-2xl border border-slate-100 dark:border-white/10 min-w-[200px]">
+        <p className="text-[10px] font-black uppercase text-slate-500 dark:text-slate-400 mb-4 tracking-widest">{data.name}</p>
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-12">
+            <span className="text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400">Frequency</span>
+            <span className="text-sm font-black tracking-tight text-slate-900 dark:text-white">{data.x} Transactions</span>
+          </div>
+          <div className="flex items-center justify-between gap-12">
+            <span className="text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400">Total Cost</span>
+            <span className="text-sm font-black tracking-tight" style={{ color: data.color }}>{formatINR(data.y)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-12">
+            <span className="text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400">Avg / Txn</span>
+            <span className="text-sm font-black tracking-tight text-slate-900 dark:text-white">{formatINR(data.z)}</span>
+          </div>
         </div>
       </div>
     );
