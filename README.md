@@ -1,4 +1,4 @@
-# 💰 Artha — Premium Fintech Orchestration Dashboard
+# 💰 Artha — Premium Fintech Dashboard
 
 <div align="center">
 
