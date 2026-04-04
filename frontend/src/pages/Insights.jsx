@@ -211,7 +211,7 @@ export default function Insights() {
               <div className="ins-card-editorial">
                 <p className="ins-chart-title">The Wealth Gap (Area View)</p>
                 <div className="h-[280px]">
-                  <ResponsiveContainer>
+                  <ResponsiveContainer width="100%" height="100%" minHeight={280} debounce={50}>
                     <AreaChart data={stats.timelineData}>
                       <defs>
                         <linearGradient id="gapColor" x1="0" y1="0" x2="0" y2="1">
@@ -233,7 +233,7 @@ export default function Insights() {
               <div className="ins-card-editorial">
                 <p className="ins-chart-title">Psychological Spending Radar</p>
                 <div className="h-[300px]">
-                  <ResponsiveContainer>
+                  <ResponsiveContainer width="100%" height="100%" minHeight={300} debounce={50}>
                     <RadarChart cx="50%" cy="50%" outerRadius="80%" data={stats.radarData}>
                       <PolarGrid stroke={palette.grid} />
                       <PolarAngleAxis dataKey="subject" tick={{ fill: palette.textMuted, fontSize: 10, fontWeight: 'bold' }} />

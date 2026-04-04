@@ -198,9 +198,10 @@ function AnimatedBar({ percent, color, delay }) {
 /* ═══════════════ MAIN DASHBOARD ═══════════════ */
 export default function Dashboard() {
   const { items } = useSelector((s) => s.transactions);
-  const { theme, monthlyBudget } = useSelector((s) => s.ui);
+  const { theme, monthlyBudget, role } = useSelector((s) => s.ui);
   const navigate = useNavigate();
   const isDark = theme === "dark";
+  const isAdmin = role === "admin";
   const [showBudgetModal, setShowBudgetModal] = useState(false);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
 
@@ -257,21 +258,34 @@ export default function Dashboard() {
     })
     .reduce((a, t) => a + t.amount, 0);
 
-  const balanceTrend = lastMonthIncome > 0
-    ? (((currentMonthIncome - lastMonthIncome) / lastMonthIncome) * 100).toFixed(1) : 0;
+  const lastMonthExpense = items
+    .filter((t) => {
+      const d = parseDate(t.date);
+      const m = d.getMonth() + 1;
+      const y = d.getFullYear();
+      const prevM = currentMonthNum === 1 ? 12 : currentMonthNum - 1;
+      const prevY = currentMonthNum === 1 ? currentYearNum - 1 : currentYearNum;
+      return t.type === "expense" && m === prevM && y === prevY;
+    })
+    .reduce((a, t) => a + t.amount, 0);
 
-  const budgetUsedPct = monthlyBudget > 0 ? Math.round((currentMonthExpense / monthlyBudget) * 100) : 0;
-
-  // ── Chart data ──
-  const chartData = getMonthlyTrend(items);
-
-
+  const expenseChangePct = lastMonthExpense > 0 
+    ? Math.round(((currentMonthExpense - lastMonthExpense) / lastMonthExpense) * 100)
+    : 0;
+  
   // ── Donut ──
   const categorySpend = {};
   items.filter((t) => t.type === "expense").forEach((t) => {
     categorySpend[t.category] = (categorySpend[t.category] || 0) + t.amount;
   });
   const donutData = Object.entries(categorySpend).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
+
+  const topCategory = donutData.length > 0 ? donutData[0].name : "N/A";
+
+  const budgetUsedPct = monthlyBudget > 0 ? Math.round((currentMonthExpense / monthlyBudget) * 100) : 0;
+
+  // ── Chart data ──
+  const chartData = getMonthlyTrend(items);
 
   // ── Missing Metrics Calculation ──
   const avgMonthlyExpense = totalExpense / 6; // Averaging over the 6 months shown in chart
@@ -314,6 +328,24 @@ export default function Dashboard() {
       {showWelcome && <WelcomeModal onClose={handleCloseWelcome} />}
 
       <div className="dashboard-root">
+        {/* Welcome Greeting & Smart Insights */}
+        <div className="dash-greeting-area stagger-in" style={{ animationDelay: "100ms", marginBottom: '24px' }}>
+          <div>
+            <h1 className={`dash-greeting ${isDark ? "text-slate-100" : "text-slate-900"}`}>{greeting}, {isAdmin ? "Sir" : "Guest"}</h1>
+            <p className={`dash-sub-greeting ${isDark ? "text-slate-100" : "text-slate-900"}`}>Here's a snapshot of your finances today.</p>
+          </div>
+          <div className="dash-smart-insights-mini">
+             <div className="insight-pill bg-indigo-50 dark:bg-indigo-900/10 border border-indigo-100 dark:border-indigo-800/30">
+                <span className="insight-emoji">🧠</span>
+                <p className="insight-text text-indigo-600 dark:text-indigo-400">
+                  You spent <strong>{Math.abs(expenseChangePct)}% {expenseChangePct >= 0 ? "more" : "less"}</strong> than last month. 
+                  <span className="mx-2 opacity-30">|</span>
+                  <strong>{topCategory}</strong> is your top category.
+                </p>
+             </div>
+          </div>
+        </div>
+
         {/* KPI Cards */}
         <div className="kpi-grid stagger-in">
           <KPICard
@@ -385,7 +417,7 @@ export default function Dashboard() {
             </div>
 
             <div className="chart-container-wrapper" style={{ height: 350, marginTop: 20 }}>
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minHeight={300} debounce={50}>
                 <ComposedChart data={chartData} margin={{ top: 20, right: 30, left: 20, bottom: 20 }}>
                   <CartesianGrid vertical={false} strokeOpacity={0.05} strokeDasharray="3 3" />
                   <XAxis
@@ -440,9 +472,9 @@ export default function Dashboard() {
               </div>
             </div>
 
-            <div className="donut-area-wrapper">
+            <div className="donut-area-wrapper" style={{ minHeight: 320 }}>
               <div className="donut-visual">
-                <ResponsiveContainer width="100%" height={320}>
+                <ResponsiveContainer width="100%" height={320} minHeight={320} debounce={50}>
                   <PieChart>
                     <Pie
                       data={donutData}
@@ -600,7 +632,6 @@ export default function Dashboard() {
               </div>
             </div>
 
-            {/* Financial Health Mini Card */}
             <div className={`dash-card stagger-in`} style={{ animationDelay: "1250ms" }}>
               <p className={`chart-title ${isDark ? "text-main-dark" : "text-main-light"}`} style={{ marginBottom: 14 }}>Financial Health</p>
 

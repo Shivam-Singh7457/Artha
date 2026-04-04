@@ -627,7 +627,7 @@ body {
     border-radius: 20px;
   }
   .chart-title {
-    font-size: 13px !important;
+    font-size: 11px !important; /* Slightly smaller for mobile title */
   }
   .kpi-card {
     padding: 16px;
@@ -640,17 +640,26 @@ body {
   .legend-item-row {
     padding: 8px 0;
   }
-}
-
-.chart-card {
-  position: relative;
-  border-radius: 24px;
-  padding: 32px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.03);
-  transition: transform 0.3s ease, box-shadow 0.3s ease;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
+  .dash-chart-footer {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr 1fr !important;
+    gap: 4px !important;
+    text-align: center;
+  }
+  .footer-metric {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .footer-metric .metric-label {
+    font-size: 9px !important;
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+  .footer-metric .metric-value {
+    font-size: 11px !important;
+    white-space: nowrap;
+  }
 }
 
 .chart-card:hover {
@@ -3600,6 +3609,64 @@ body {
 
 .dark .ins-label-caps {
   color: #94A3B8;
+}
+
+.dash-chart-footer {
+  width: 100%;
+}
+
+.footer-metric {
+  flex: 1;
+}
+
+.footer-metric .metric-value {
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+/* ── Smart Insights Mini ── */
+.dash-smart-insights-mini {
+  margin-top: 12px;
+}
+
+.insight-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  border-radius: 100px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.insight-emoji {
+  font-size: 1.1rem;
+}
+
+.insight-text {
+  font-size: 0.85rem;
+  font-weight: 500;
+  margin: 0;
+}
+
+/* ── Premium Micro-interactions ── */
+.kpi-card, .chart-card, .dash-card, .txn-card {
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), 
+              box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+              background-color 0.2s ease;
+}
+
+.kpi-card:hover, .chart-card:hover, .dash-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.08) !important;
+}
+
+.txn-card:hover {
+  background-color: rgba(0, 0, 0, 0.02) !important;
+}
+
+.dark .txn-card:hover {
+  background-color: rgba(255, 255, 255, 0.03) !important;
 }
 
 .ins-value-hero {
